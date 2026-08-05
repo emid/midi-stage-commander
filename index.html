@@ -1,0 +1,1056 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>MIDI Stage Commander</title>
+  <script src="https://cdn.jsdelivr.net/npm/webmidi@3.1.11/dist/iife/webmidi.iife.min.js"></script>
+  <style>
+    :root {
+      --bg: #0a0a0a; --bg2: #141414; --bg3: #1e1e1e; --bg4: #2a2a2a; --bg5: #333;
+      --accent: #00d4aa; --accent2: #ff6b35; --accent3: #6c5ce7; --accent4: #e84393; --accent5: #3498db;
+      --text: #ececec; --text2: #888; --border: #2d2d2d;
+      --danger: #e74c3c; --warning: #f39c12; --ok: #27ae60;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--bg); color: var(--text); min-height: 100vh; overflow-x: hidden; padding-bottom: 100px;
+    }
+    .container { max-width: 640px; margin: 0 auto; padding: 12px; }
+    header { text-align: center; padding: 14px 0 6px; border-bottom: 1px solid var(--border); margin-bottom: 10px; }
+    header h1 { font-size: 18px; font-weight: 800; letter-spacing: 2px; color: var(--accent); }
+    header p { font-size: 10px; color: var(--text2); margin-top: 2px; }
+
+    /* Tabs */
+    .tabs {
+      display: flex; gap: 4px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 10px;
+      scrollbar-width: none; -ms-overflow-style: none;
+    }
+    .tabs::-webkit-scrollbar { display: none; }
+    .tab {
+      flex: 0 0 auto; padding: 7px 14px; border-radius: 20px; background: var(--bg3);
+      border: 1px solid var(--border); color: var(--text2); font-size: 11px; font-weight: 700;
+      cursor: pointer; white-space: nowrap; transition: all .15s;
+    }
+    .tab.active { background: var(--accent); color: #000; border-color: var(--accent); }
+
+    .section { background: var(--bg2); border-radius: 14px; padding: 14px; margin-bottom: 12px; border: 1px solid var(--border); }
+    .section-title {
+      font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.2px;
+      color: var(--text2); margin-bottom: 10px; display: flex; align-items: center; gap: 8px;
+    }
+
+    .btn {
+      background: var(--bg3); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 14px; font-size: 12px; font-weight: 700; cursor: pointer;
+      transition: all .15s; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    }
+    .btn:active { transform: scale(.96); }
+    .btn.primary { background: var(--accent); color: #000; border-color: var(--accent); }
+    .btn.secondary { background: var(--accent3); color: #fff; border-color: var(--accent3); }
+    .btn.warn { background: var(--warning); color: #000; border-color: var(--warning); }
+    .btn.danger { background: var(--danger); color: #fff; border-color: var(--danger); }
+    .btn.small { padding: 5px 10px; font-size: 10px; border-radius: 6px; }
+    .btn.on { background: var(--ok); color: #fff; border-color: var(--ok); }
+
+    select, input, textarea {
+      background: var(--bg3); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 10px; font-size: 12px; width: 100%;
+    }
+    select:focus, input:focus, textarea:focus { outline: none; border-color: var(--accent); }
+    .field { margin-bottom: 10px; }
+    .field label { display: block; font-size: 11px; color: var(--text2); margin-bottom: 4px; font-weight: 600; }
+    .field-row { display: flex; gap: 8px; }
+    .field-row .field { flex: 1; margin-bottom: 0; }
+
+    .status-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--danger); display: inline-block; }
+    .status-dot.connected { background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+
+    /* Device Cards */
+    .device-card {
+      background: var(--bg3); border-radius: 12px; padding: 12px; margin-bottom: 10px;
+      border: 1px solid var(--border);
+    }
+    .device-card h3 { font-size: 13px; color: var(--accent); margin-bottom: 4px; display: flex; align-items: center; gap: 8px; }
+    .device-card .dev-meta { font-size: 10px; color: var(--text2); margin-bottom: 8px; }
+    .device-card .dev-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+    /* Patch Grid */
+    .patch-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; margin-top: 8px; }
+    .patch-btn {
+      aspect-ratio: 1; border-radius: 8px; border: 1px solid var(--border); background: var(--bg3);
+      color: var(--text2); font-size: 10px; font-weight: 700; cursor: pointer; display: flex;
+      flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 2px;
+    }
+    .patch-btn .pnum { font-size: 13px; color: var(--text); }
+    .patch-btn .pname { font-size: 7px; text-align: center; line-height: 1.1; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .patch-btn.active { border-color: var(--accent); background: rgba(0,212,170,.15); color: var(--accent); }
+    .patch-btn.active .pnum { color: var(--accent); }
+    .patch-btn.fav::after { content: '★'; color: var(--warning); font-size: 8px; }
+
+    /* Pedalboard */
+    .pedal-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+    .pedal-btn {
+      border-radius: 12px; border: 1px solid var(--border); background: var(--bg3); color: var(--text);
+      padding: 10px 4px; font-size: 11px; font-weight: 700; cursor: pointer; display: flex;
+      flex-direction: column; align-items: center; gap: 3px; min-height: 64px; justify-content: center;
+    }
+    .pedal-btn.on { background: var(--ok); color: #fff; border-color: var(--ok); }
+    .pedal-btn .plabel { font-size: 9px; color: var(--text2); }
+    .pedal-btn.on .plabel { color: rgba(255,255,255,.7); }
+
+    /* External Pedalboard */
+    .ext-pedal-row {
+      display: flex; align-items: center; gap: 6px; padding: 6px 0; border-bottom: 1px solid var(--border);
+    }
+    .ext-pedal-row:last-child { border-bottom: none; }
+    .ext-pedal-row.active-map { background: rgba(0,212,170,.08); border-radius: 6px; padding: 6px; margin: 0 -6px; }
+    .ext-pedal-row label { font-size: 11px; color: var(--text2); min-width: 42px; font-weight: 700; }
+    .ext-pedal-row .ep-info { flex: 1; font-size: 11px; color: var(--text); }
+    .ext-pedal-row select, .ext-pedal-row input { background: var(--bg4); border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; font-size: 11px; color: var(--text); width: auto; }
+    .ext-pedal-row .ep-cc-input { width: 44px; text-align: center; }
+    .ext-pedal-row button { padding: 4px 8px; font-size: 10px; }
+    .ext-status { font-size: 10px; color: var(--text2); margin-top: 6px; padding: 4px 8px; background: var(--bg3); border-radius: 6px; }
+    .ext-status.on { color: var(--accent); background: rgba(0,212,170,.1); }
+
+    /* Scene / Setlist */
+    .scene-card {
+      background: var(--bg3); border-radius: 10px; padding: 10px; margin-bottom: 8px;
+      border: 1px solid var(--border); cursor: pointer;
+    }
+    .scene-card:hover { border-color: var(--accent); }
+    .scene-card h4 { font-size: 12px; color: var(--text); margin-bottom: 4px; }
+    .scene-card .scene-devices { font-size: 10px; color: var(--text2); }
+    .scene-card.active { border-color: var(--accent); background: rgba(0,212,170,.08); }
+
+    /* Routing */
+    .route-row {
+      display: flex; align-items: center; gap: 6px; padding: 8px; background: var(--bg3);
+      border-radius: 8px; margin-bottom: 6px; font-size: 11px; flex-wrap: wrap;
+    }
+    .route-row select { width: auto; font-size: 11px; padding: 4px 6px; }
+
+    /* Log */
+    .log-panel {
+      background: var(--bg3); border-radius: 10px; padding: 10px; font-family: 'SF Mono', Monaco, monospace;
+      font-size: 10px; color: var(--text2); max-height: 140px; overflow-y: auto; border: 1px solid var(--border);
+    }
+    .log-panel .log-in { color: var(--accent); }
+    .log-panel .log-out { color: var(--accent5); }
+    .log-panel .log-info { color: var(--warning); }
+    .log-panel .log-err { color: var(--danger); }
+
+    /* Modals */
+    .modal-overlay {
+      position: fixed; inset: 0; background: rgba(0,0,0,.7); display: none;
+      align-items: center; justify-content: center; z-index: 1000; padding: 16px;
+    }
+    .modal-overlay.show { display: flex; }
+    .modal {
+      background: var(--bg2); border-radius: 16px; padding: 20px; width: 100%; max-width: 480px;
+      max-height: 85vh; overflow-y: auto; border: 1px solid var(--border);
+    }
+    .modal h2 { font-size: 15px; margin-bottom: 14px; color: var(--accent); }
+    .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+
+    .hide { display: none !important; }
+    .flex { display: flex; gap: 8px; }
+    .flex-wrap { flex-wrap: wrap; }
+
+    /* Device param list in manager */
+    .param-row {
+      display: flex; gap: 6px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--border);
+      font-size: 11px;
+    }
+    .param-row input, .param-row select { padding: 4px 6px; font-size: 11px; }
+    .param-row .pname { flex: 2; }
+    .param-row .ptype { flex: 1; }
+    .param-row .pnum { flex: 1; }
+
+    /* Responsive */
+    @media (min-width: 520px) {
+      .patch-grid { grid-template-columns: repeat(10, 1fr); }
+      .pedal-grid { grid-template-columns: repeat(4, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>⚡ MIDI STAGE COMMANDER</h1>
+      <p>Multi-Device MIDI Control Center</p>
+    </header>
+
+    <div class="section" style="padding:10px 14px;">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;">
+          <span class="status-dot" id="statusDot"></span>
+          <span id="statusText">Sin conexión MIDI</span>
+        </div>
+        <div class="field-row" style="flex:1;min-width:200px;">
+          <div class="field" style="margin-bottom:0;">
+            <select id="midiInSelect"><option>-- Entrada MIDI --</option></select>
+          </div>
+          <div class="field" style="margin-bottom:0;">
+            <select id="midiOutSelect"><option>-- Salida MIDI --</option></select>
+          </div>
+        </div>
+        <button class="btn small primary" onclick="scanMidi()">🔄 Escanear</button>
+      </div>
+    </div>
+
+    <div class="tabs" id="mainTabs">
+      <div class="tab active" data-tab="devices">Dispositivos</div>
+      <div class="tab" data-tab="live">Live / Escenas</div>
+      <div class="tab" data-tab="pedals">Pedalera</div>
+      <div class="tab" data-tab="external">Ext. Pedal</div>
+      <div class="tab" data-tab="routing">Routing</div>
+      <div class="tab" data-tab="manager">Manager</div>
+      <div class="tab" data-tab="backup">Backup</div>
+    </div>
+
+    <!-- TAB: DEVICES -->
+    <div id="tab-devices" class="tab-content">
+      <div class="section">
+        <div class="section-title">📟 Dispositivos Activos</div>
+        <div id="devicesList">No hay dispositivos. Ve a Manager para añadir.</div>
+      </div>
+    </div>
+
+    <!-- TAB: LIVE -->
+    <div id="tab-live" class="tab-content hide">
+      <div class="section">
+        <div class="section-title">🎬 Escenas de Directo</div>
+        <div style="display:flex;gap:8px;margin-bottom:10px;">
+          <input type="text" id="sceneName" placeholder="Nombre de escena..." style="flex:1;">
+          <button class="btn primary" onclick="addScene()">➕ Añadir</button>
+        </div>
+        <div id="scenesList"></div>
+      </div>
+      <div class="section">
+        <div class="section-title">📋 Setlist (Escenas en orden)</div>
+        <div id="setlistScenes"></div>
+      </div>
+    </div>
+
+    <!-- TAB: PEDALS -->
+    <div id="tab-pedals" class="tab-content hide">
+      <div class="section">
+        <div class="section-title">🎛️ Pedalera Virtual (8 botones)</div>
+        <div id="pedalConfigArea"></div>
+        <div class="pedal-grid" id="pedalGrid"></div>
+        <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn small" onclick="savePedalConfig()">💾 Guardar</button>
+          <button class="btn small danger" onclick="clearPedalConfig()">🗑️ Limpiar</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB: EXTERNAL -->
+    <div id="tab-external" class="tab-content hide">
+      <div class="section">
+        <div class="section-title">🔌 Pedalera MIDI Externa</div>
+        <div class="ext-status" id="extStatus">Conecta una pedalera MIDI física y asigna sus pedales</div>
+        <div id="extPedalConfig"></div>
+        <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn small" onclick="saveExternalPedalConfig()">💾 Guardar</button>
+          <button class="btn small danger" onclick="clearExternalPedalConfig()">🗑️ Limpiar</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB: ROUTING -->
+    <div id="tab-routing" class="tab-content hide">
+      <div class="section">
+        <div class="section-title">🔀 MIDI Routing</div>
+        <p style="font-size:11px;color:var(--text2);margin-bottom:10px;">
+          Crea reglas: "Cuando <b>Dispositivo A</b> cambia a <b>Patch X</b>, <b>Dispositivo B</b> cambia a <b>Patch Y</b>"
+        </p>
+        <div id="routingList"></div>
+        <button class="btn primary" style="margin-top:10px;" onclick="addRoute()">➕ Añadir Regla</button>
+      </div>
+    </div>
+
+    <!-- TAB: MANAGER -->
+    <div id="tab-manager" class="tab-content hide">
+      <div class="section">
+        <div class="section-title">➕ Añadir Dispositivo</div>
+        <div class="field"><label>Nombre</label><input type="text" id="devName" placeholder="ej: GR-55"></div>
+        <div class="field-row">
+          <div class="field"><label>Canal MIDI</label><input type="number" id="devCh" min="1" max="16" value="1"></div>
+          <div class="field"><label>Tipo</label>
+            <select id="devType">
+              <option value="guitar_proc">Procesador Guitarra</option>
+              <option value="synth">Sintetizador</option>
+              <option value="drum">Caja Ritmos</option>
+              <option value="fx">Efectos</option>
+              <option value="other">Otro</option>
+            </select>
+          </div>
+        </div>
+        <div class="section-title" style="margin-top:14px;">Parámetros Controlables</div>
+        <div id="devParams"></div>
+        <button class="btn small" onclick="addDevParam()">➕ Añadir Parámetro</button>
+
+        <div class="section-title" style="margin-top:14px;">Banco de Patches</div>
+        <div class="field"><label>Nombres (uno por línea, opcional)</label><textarea id="devPatches" rows="4" placeholder="0 Acoustic Guitar&#10;1 Clean Strat&#10;..."></textarea></div>
+
+        <div class="modal-actions" style="justify-content:flex-start;margin-top:14px;">
+          <button class="btn primary" onclick="saveDevice()">💾 Guardar Dispositivo</button>
+          <button class="btn" onclick="loadTemplate('gr55')">📋 Plantilla GR-55</button>
+          <button class="btn" onclick="loadTemplate('gp10')">📋 Plantilla GP-10</button>
+          <button class="btn" onclick="loadTemplate('beatbuddy')">📋 Plantilla BeatBuddy</button>
+          <button class="btn" onclick="loadTemplate('ditto')">📋 Plantilla Ditto X4</button>
+          <button class="btn" onclick="loadTemplate('voicelive')">📋 Plantilla VoiceLive Acoustic</button>
+        </div>
+      </div>
+
+      <div class="section">
+        <div class="section-title">📟 Dispositivos Guardados</div>
+        <div id="savedDevicesList"></div>
+      </div>
+    </div>
+
+    <!-- TAB: BACKUP -->
+    <div id="tab-backup" class="tab-content hide">
+      <div class="section">
+        <div class="section-title">💾 Backup / Restore</div>
+        <button class="btn primary" onclick="exportData()">📤 Exportar Todo</button>
+        <div style="margin-top:10px;">
+          <input type="file" id="importFile" accept=".json" onchange="importData(this)">
+        </div>
+      </div>
+      <div class="section">
+        <div class="section-title">📜 Log MIDI</div>
+        <div class="log-panel" id="midiLog"></div>
+        <button class="btn small" style="margin-top:6px;" onclick="document.getElementById('midiLog').innerHTML=''">🧹 Limpiar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scene Editor Modal -->
+  <div class="modal-overlay" id="sceneModal">
+    <div class="modal">
+      <h2>🎬 Editar Escena</h2>
+      <div class="field"><label>Nombre</label><input type="text" id="editSceneName"></div>
+      <div id="sceneDevicePatches"></div>
+      <div class="modal-actions">
+        <button class="btn" onclick="closeSceneModal()">Cancelar</button>
+        <button class="btn danger" onclick="deleteScene()">🗑️ Borrar</button>
+        <button class="btn primary" onclick="saveSceneEdit()">💾 Guardar</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ===================== DATA / STATE =====================
+    const K_DEVICES = 'msc_devices';
+    const K_SCENES = 'msc_scenes';
+    const K_PEDALS = 'msc_pedals';
+    const K_EXT_PEDALS = 'msc_ext_pedals';
+    const K_ROUTES = 'msc_routes';
+    const K_SETLIST = 'msc_setlist';
+
+    let devices = [];
+    let scenes = [];
+    let routes = [];
+    let setlist = [];
+    let currentInput = null;
+    let currentOutput = null;
+    let externalLearnTarget = null;
+    let editingSceneIdx = null;
+    let activeScene = null;
+
+    // Default pedal actions (8 buttons) — target: {deviceId, paramId, value}
+    const DEFAULT_PEDALS = Array.from({length:8},(_,i)=>({label:`Pedal ${i+1}`,target:null,param:null,value:0,mode:'toggle'}));
+    const DEFAULT_EXT_PEDALS = Array.from({length:8},()=>({type:'cc',num:0,mode:'toggle',label:'-'}));
+
+    // ===================== INIT =====================
+    function init() {
+      devices = loadObj(K_DEVICES, []);
+      scenes = loadObj(K_SCENES, []);
+      routes = loadObj(K_ROUTES, []);
+      setlist = loadObj(K_SETLIST, []);
+      if (!devices.length) {
+        devices = [makeGR55(), makeGP10(), makeBeatBuddy(), makeDittoX4(), makeVoiceLiveAcoustic()];
+        saveObj(K_DEVICES, devices);
+      }
+      renderDevices();
+      renderScenes();
+      renderSetlist();
+      initPedalConfig();
+      initExternalPedalConfig();
+      renderRoutes();
+      renderSavedDevices();
+      initTabs();
+      scanMidi();
+      log('App iniciada. ' + devices.length + ' dispositivos cargados.', 'info');
+    }
+
+    // ===================== DEVICE FACTORIES =====================
+    function makeGR55() {
+      return {
+        id: 'dev-gr55-' + Date.now(),
+        name: 'Roland GR-55',
+        type: 'guitar_proc',
+        channel: 1,
+        params: [
+          {id:'pc',name:'Patch Change',type:'pc',num:null},
+          {id:'vol',name:'Volume',type:'cc',num:7},
+          {id:'xp1',name:'Expression 1',type:'cc',num:11},
+          {id:'xp2',name:'Expression 2',type:'cc',num:12},
+          {id:'hold',name:'Hold',type:'cc',num:64},
+          {id:'sust',name:'Sostenuto',type:'cc',num:66},
+          {id:'soft',name:'Soft Pedal',type:'cc',num:67},
+          {id:'legato',name:'Legato',type:'cc',num:68},
+          {id:'res',name:'Resonance',type:'cc',num:71},
+          {id:'rel',name:'Release',type:'cc',num:72},
+          {id:'attack',name:'Attack',type:'cc',num:73},
+          {id:'bright',name:'Brightness',type:'cc',num:74},
+          {id:'decay',name:'Decay',type:'cc',num:75},
+          {id:'vibrato',name:'Vibrato Rate',type:'cc',num:76},
+          {id:'vibdep',name:'Vibrato Depth',type:'cc',num:77},
+          {id:'vibdel',name:'Vibrato Delay',type:'cc',num:78},
+        ],
+        patches: Array.from({length:100},(_,i)=>({number:i,name:'Patch '+i}))
+      };
+    }
+    function makeGP10() {
+      return {
+        id: 'dev-gp10-' + (Date.now()+1),
+        name: 'Boss GP-10',
+        type: 'guitar_proc',
+        channel: 2,
+        params: [
+          {id:'pc',name:'Patch Change',type:'pc',num:null},
+          {id:'vol',name:'Volume',type:'cc',num:7},
+          {id:'xp',name:'Expression',type:'cc',num:11},
+          {id:'wah',name:'Wah',type:'cc',num:1},
+          {id:'hold',name:'Hold',type:'cc',num:64},
+        ],
+        patches: Array.from({length:100},(_,i)=>({number:i,name:'Patch '+i}))
+      };
+    }
+
+    function makeBeatBuddy() {
+      return {
+        id: 'dev-bb-' + (Date.now()+2),
+        name: 'Singular Sound BeatBuddy',
+        type: 'drum',
+        channel: 10,
+        params: [
+          {id:'pc',name:'Song Select (PC)',type:'pc',num:null},
+          {id:'bank_msb',name:'Bank MSB (Folder)',type:'cc',num:0},
+          {id:'bank_lsb',name:'Bank LSB (Folder)',type:'cc',num:32},
+          {id:'vol',name:'Main Volume',type:'cc',num:108},
+          {id:'hp_vol',name:'Headphone Volume',type:'cc',num:109},
+          {id:'accent',name:'Accent Hit',type:'cc',num:110},
+          {id:'pause',name:'Pause/Unpause',type:'cc',num:111},
+          {id:'fill',name:'Drum Fill',type:'cc',num:112},
+          {id:'transition',name:'Transition',type:'cc',num:113},
+          {id:'start',name:'Start/Intro',type:'cc',num:114},
+          {id:'outro',name:'Stop/Outro',type:'cc',num:115},
+          {id:'drumset',name:'Drumset Select',type:'cc',num:116},
+          {id:'tap_tempo',name:'Tap Tempo',type:'cc',num:117},
+          {id:'folder',name:'Enter/Exit Folder',type:'cc',num:118},
+          {id:'scroll',name:'Scroll Up/Down',type:'cc',num:119},
+          {id:'remote_pedal',name:'Remote Main Pedal',type:'cc',num:120},
+          {id:'exclusive_trans',name:'Exclusive Transition',type:'cc',num:121},
+          {id:'no_fill_trans',name:'No-Fill Transition',type:'cc',num:122},
+          {id:'tempo_msb',name:'Tempo MSB',type:'cc',num:106},
+          {id:'tempo_lsb',name:'Tempo LSB',type:'cc',num:107},
+        ],
+        patches: Array.from({length:128},(_,i)=>({number:i,name:'Song '+i}))
+      };
+    }
+
+    function makeDittoX4() {
+      return {
+        id: 'dev-ditto-' + (Date.now()+3),
+        name: 'TC Electronic Ditto X4',
+        type: 'other',
+        channel: 4,
+        params: [
+          {id:'loop1_rec',name:'Loop 1 Rec/Dub/Start',type:'cc',num:3},
+          {id:'loop1_stop',name:'Loop 1 Stop',type:'cc',num:9},
+          {id:'loop1_clear',name:'Loop 1 Clear',type:'cc',num:14},
+          {id:'loop1_level',name:'Loop 1 Level',type:'cc',num:15},
+          {id:'loop1_store',name:'Loop 1 Hold to Store',type:'cc',num:20},
+          {id:'loop1_clr_back',name:'Loop 1 Clear Backtrack',type:'cc',num:21},
+          {id:'loop2_rec',name:'Loop 2 Rec/Dub/Start',type:'cc',num:22},
+          {id:'loop2_stop',name:'Loop 2 Stop',type:'cc',num:23},
+          {id:'loop2_clear',name:'Loop 2 Clear',type:'cc',num:24},
+          {id:'loop2_level',name:'Loop 2 Level',type:'cc',num:25},
+          {id:'loop2_store',name:'Loop 2 Hold to Store',type:'cc',num:26},
+          {id:'loop2_clr_back',name:'Loop 2 Clear Backtrack',type:'cc',num:27},
+          {id:'decay',name:'Decay Level',type:'cc',num:28},
+          {id:'all_stop',name:'All Loops Stop',type:'cc',num:29},
+          {id:'all_clear',name:'All Loops Clear',type:'cc',num:30},
+          {id:'fx_toggle',name:'FX On/Off',type:'cc',num:31},
+          {id:'parallel_serial',name:'Parallel/Serial Toggle',type:'cc',num:85},
+          {id:'fx_select',name:'FX Select (PC 1-7)',type:'pc',num:null},
+        ],
+        patches: [
+          {number:1,name:'FX: Delay'},{number:2,name:'FX: Chorus'},{number:3,name:'FX: Double Speed'},
+          {number:4,name:'FX: Half Speed'},{number:5,name:'FX: Phaser'},{number:6,name:'FX: Reverse'},{number:7,name:'FX: Flanger'}
+        ]
+      };
+    }
+
+    function makeVoiceLiveAcoustic() {
+      return {
+        id: 'dev-vl-' + (Date.now()+4),
+        name: 'TC Helicon VoiceLive Acoustic',
+        type: 'other',
+        channel: 5,
+        params: [
+          {id:'pc',name:'Preset Change (PC)',type:'pc',num:null},
+          {id:'hit',name:'HIT Button',type:'cc',num:28},
+          {id:'harmony',name:'Harmony On/Off',type:'cc',num:64},
+          {id:'reverb',name:'Reverb Level',type:'cc',num:91},
+          {id:'delay',name:'Delay Level',type:'cc',num:92},
+          {id:'mod',name:'Mod Level',type:'cc',num:93},
+          {id:'mod_speed',name:'Mod Speed',type:'cc',num:18},
+          {id:'delay_fb',name:'Delay Feedback',type:'cc',num:20},
+          {id:'delay_filter',name:'Delay Filter',type:'cc',num:28},
+          {id:'reverb_decay',name:'Reverb Decay',type:'cc',num:63},
+          {id:'doubling',name:'Doubling Level',type:'cc',num:15},
+          {id:'transducer',name:'Transducer Gain',type:'cc',num:105},
+          {id:'trans_low',name:'Transducer Low Cut',type:'cc',num:41},
+          {id:'trans_high',name:'Transducer High Cut',type:'cc',num:57},
+          {id:'choir',name:'Choir On/Off',type:'cc',num:117},
+          {id:'pitch_correct',name:'Pitch Correct On/Off',type:'cc',num:116},
+          {id:'talk',name:'Talk Mode',type:'cc',num:107},
+          {id:'lead_mute',name:'Lead Mute',type:'cc',num:106},
+          {id:'tempo',name:'Global Tempo',type:'cc',num:103},
+          {id:'key',name:'Set Key',type:'cc',num:30},
+          {id:'scale',name:'Set Scale',type:'cc',num:31},
+          {id:'loop',name:'Loop Control',type:'cc',num:102},
+          {id:'volume',name:'Main Volume',type:'cc',num:7},
+          {id:'mic_control1',name:'Mic Control 1',type:'cc',num:80},
+          {id:'mic_control2',name:'Mic Control 2',type:'cc',num:81},
+          {id:'mic_control3',name:'Mic Control 3',type:'cc',num:82},
+          {id:'mic_control4',name:'Mic Control 4',type:'cc',num:83},
+        ],
+        patches: Array.from({length:200},(_,i)=>({number:i,name:'Preset '+(i+1)}))
+      };
+    }
+
+    // ===================== MIDI =====================
+    async function scanMidi() {
+      try {
+        await WebMidi.enable({sysex:true});
+        const inSel = document.getElementById('midiInSelect');
+        const outSel = document.getElementById('midiOutSelect');
+        inSel.innerHTML = '<option value="">-- Entrada MIDI --</option>';
+        outSel.innerHTML = '<option value="">-- Salida MIDI --</option>';
+        WebMidi.inputs.forEach((inp,i) => { const o=document.createElement('option'); o.value=i; o.textContent=inp.name; inSel.appendChild(o); });
+        WebMidi.outputs.forEach((out,i) => { const o=document.createElement('option'); o.value=i; o.textContent=out.name; outSel.appendChild(o); });
+        inSel.onchange = () => selectInput(parseInt(inSel.value));
+        outSel.onchange = () => selectOutput(parseInt(outSel.value));
+        if (WebMidi.inputs.length || WebMidi.outputs.length) {
+          document.getElementById('statusDot').classList.add('connected');
+          document.getElementById('statusText').textContent = 'Web MIDI activo';
+        }
+        log('MIDI escaneado: ' + WebMidi.inputs.length + ' in, ' + WebMidi.outputs.length + ' out', 'info');
+      } catch (e) { log('Error MIDI: ' + e.message, 'err'); }
+    }
+
+    function selectInput(idx) {
+      if (currentInput) { currentInput.removeListener(); currentInput = null; }
+      if (idx < 0 || !WebMidi.inputs[idx]) return;
+      currentInput = WebMidi.inputs[idx];
+      currentInput.addListener('noteon', e => { log(`[IN] NoteOn CH${e.message.channel} ${e.note.name}${e.note.octave} v=${e.note.rawAttack}`, 'in'); handleExternalPedal('note', e.note.number, e.note.rawAttack); });
+      currentInput.addListener('controlchange', e => { const cc=e.controller.number, val=e.controller.value; log(`[IN] CC CH${e.message.channel} CC${cc}=${val}`, 'in'); handleMidiLearn(cc,val); handleExternalPedal('cc',cc,val); });
+      currentInput.addListener('programchange', e => { log(`[IN] PC CH${e.message.channel} PC=${e.program}`, 'in'); handleExternalPedal('pc',e.program,127); processRouting(e.message.channel,'pc',e.program); });
+      log('Entrada: ' + currentInput.name, 'info');
+    }
+    function selectOutput(idx) {
+      if (!WebMidi.outputs[idx]) return;
+      currentOutput = WebMidi.outputs[idx];
+      log('Salida: ' + currentOutput.name, 'info');
+    }
+
+    function sendMidi(device, type, num, val) {
+      if (!currentOutput) { log('Sin salida MIDI', 'err'); return; }
+      const ch = Math.max(1, Math.min(16, device.channel || 1));
+      try {
+        if (type === 'pc') { currentOutput.sendProgramChange(num, {channels:[ch]}); log(`[OUT] PC CH${ch} PC=${num}`, 'out'); }
+        else if (type === 'cc' && num != null) { currentOutput.sendControlChange(num, val, {channels:[ch]}); log(`[OUT] CC CH${ch} CC${num}=${val}`, 'out'); }
+        else if (type === 'note' && num != null) { currentOutput.sendNoteOn(num, {rawAttack:val, channels:[ch]}); log(`[OUT] NoteOn CH${ch} N=${num} V=${val}`, 'out'); }
+      } catch (e) { log('Error enviando MIDI: ' + e.message, 'err'); }
+    }
+
+    // ===================== DEVICES UI =====================
+    function renderDevices() {
+      const el = document.getElementById('devicesList');
+      if (!devices.length) { el.innerHTML = 'No hay dispositivos. Ve a Manager para añadir.'; return; }
+      el.innerHTML = devices.map(dev => {
+        const p = dev.patches || [];
+        const patchBtns = Array.from({length:Math.min(100, p.length || 100)}, (_,i) => {
+          const patch = p[i] || {number:i, name:''};
+          return `<button class="patch-btn" onclick="sendDevicePatch('${dev.id}',${patch.number})" data-dev="${dev.id}" data-pnum="${patch.number}"><span class="pnum">${patch.number}</span><span class="pname">${escapeHtml(patch.name)}</span></button>`;
+        }).join('');
+        return `<div class="device-card">
+          <h3>${escapeHtml(dev.name)} <span style="font-size:10px;color:var(--text2);font-weight:400;">CH${dev.channel}</span></h3>
+          <div class="dev-meta">${dev.params.length} parámetros · ${p.length} patches</div>
+          <div class="dev-actions">
+            <button class="btn small" onclick="editDevice('${dev.id}')">✏️ Editar</button>
+            <button class="btn small danger" onclick="deleteDevice('${dev.id}')">🗑️</button>
+          </div>
+          <div class="patch-grid">${patchBtns}</div>
+        </div>`;
+      }).join('');
+    }
+
+    function sendDevicePatch(devId, num) {
+      const dev = devices.find(d => d.id === devId);
+      if (!dev) return;
+      sendMidi(dev, 'pc', num, null);
+      // Update active patch UI
+      document.querySelectorAll(`.patch-btn[data-dev="${devId}"]`).forEach(b => b.classList.remove('active'));
+      const btn = document.querySelector(`.patch-btn[data-dev="${devId}"][data-pnum="${num}"]`);
+      if (btn) btn.classList.add('active');
+      processRouting(dev.channel, 'pc', num);
+    }
+
+    function editDevice(id) {
+      const dev = devices.find(d => d.id === id);
+      if (!dev) return;
+      document.getElementById('devName').value = dev.name;
+      document.getElementById('devCh').value = dev.channel;
+      document.getElementById('devType').value = dev.type;
+      // Render params
+      const pEl = document.getElementById('devParams');
+      pEl.innerHTML = '';
+      dev.params.forEach((p, i) => addDevParamRow(p, i));
+      // Patches
+      document.getElementById('devPatches').value = dev.patches.map(p => `${p.number} ${p.name}`).join('\n');
+      // Temporarily store editing id
+      document.getElementById('manager').dataset.editing = id;
+      switchTab('manager');
+    }
+
+    function deleteDevice(id) {
+      if (!confirm('¿Borrar dispositivo? Se perderán sus patches.')) return;
+      devices = devices.filter(d => d.id !== id);
+      saveObj(K_DEVICES, devices);
+      renderDevices();
+      renderSavedDevices();
+      log('Dispositivo borrado', 'info');
+    }
+
+    // ===================== SCENES =====================
+    function addScene() {
+      const name = document.getElementById('sceneName').value.trim();
+      if (!name) return;
+      const scene = { id: 'scene-' + Date.now(), name, deviceStates: devices.map(d => ({deviceId:d.id, patch:0})) };
+      scenes.push(scene);
+      saveObj(K_SCENES, scenes);
+      document.getElementById('sceneName').value = '';
+      renderScenes();
+      log('Escena añadida: ' + name, 'info');
+    }
+    function renderScenes() {
+      const el = document.getElementById('scenesList');
+      el.innerHTML = scenes.map((s, i) => {
+        const devSummary = s.deviceStates.map(ds => { const d = devices.find(x=>x.id===ds.deviceId); return (d?d.name:'?') + ':' + ds.patch; }).join(', ');
+        return `<div class="scene-card ${activeScene===s.id?'active':''}" onclick="activateScene('${s.id}')">
+          <h4>${escapeHtml(s.name)}</h4>
+          <div class="scene-devices">${escapeHtml(devSummary)}</div>
+          <div style="margin-top:6px;display:flex;gap:6px;">
+            <button class="btn small" onclick="event.stopPropagation();editScene(${i})">✏️</button>
+            <button class="btn small" onclick="event.stopPropagation();addToSetlist('${s.id}')">➕ Setlist</button>
+          </div>
+        </div>`;
+      }).join('');
+    }
+    function activateScene(id) {
+      const scene = scenes.find(s => s.id === id);
+      if (!scene) return;
+      activeScene = id;
+      scene.deviceStates.forEach(ds => {
+        const dev = devices.find(d => d.id === ds.deviceId);
+        if (dev) sendDevicePatch(dev.id, ds.patch);
+      });
+      renderScenes();
+      log('Escena activada: ' + scene.name, 'info');
+    }
+    function editScene(idx) {
+      editingSceneIdx = idx;
+      const s = scenes[idx];
+      document.getElementById('editSceneName').value = s.name;
+      const container = document.getElementById('sceneDevicePatches');
+      container.innerHTML = devices.map(d => {
+        const ds = s.deviceStates.find(x=>x.deviceId===d.id) || {patch:0};
+        return `<div class="field-row" style="margin-bottom:8px;">
+          <label style="min-width:100px;font-size:12px;">${escapeHtml(d.name)}</label>
+          <input type="number" class="scene-patch-input" data-devid="${d.id}" value="${ds.patch}" min="0" max="127" style="width:70px;">
+        </div>`;
+      }).join('');
+      document.getElementById('sceneModal').classList.add('show');
+    }
+    function closeSceneModal() { document.getElementById('sceneModal').classList.remove('show'); editingSceneIdx = null; }
+    function saveSceneEdit() {
+      if (editingSceneIdx === null) return;
+      const s = scenes[editingSceneIdx];
+      s.name = document.getElementById('editSceneName').value.trim();
+      document.querySelectorAll('.scene-patch-input').forEach(inp => {
+        const ds = s.deviceStates.find(x=>x.deviceId===inp.dataset.devid);
+        if (ds) ds.patch = parseInt(inp.value) || 0;
+      });
+      saveObj(K_SCENES, scenes);
+      renderScenes();
+      renderSetlist();
+      closeSceneModal();
+      log('Escena actualizada', 'info');
+    }
+    function deleteScene() {
+      if (editingSceneIdx === null) return;
+      if (!confirm('¿Borrar escena?')) return;
+      scenes.splice(editingSceneIdx, 1);
+      saveObj(K_SCENES, scenes);
+      renderScenes();
+      renderSetlist();
+      closeSceneModal();
+    }
+
+    // Setlist
+    function addToSetlist(sceneId) {
+      setlist.push(sceneId);
+      saveObj(K_SETLIST, setlist);
+      renderSetlist();
+    }
+    function renderSetlist() {
+      const el = document.getElementById('setlistScenes');
+      if (!setlist.length) { el.innerHTML = '<span style="color:var(--text2);font-size:11px;">Añade escenas aquí</span>'; return; }
+      el.innerHTML = setlist.map((sid, i) => {
+        const s = scenes.find(x=>x.id===sid);
+        return `<div style="display:flex;align-items:center;gap:8px;padding:6px;background:var(--bg3);border-radius:6px;margin-bottom:4px;">
+          <span style="font-size:10px;color:var(--text2);width:18px;">${i+1}</span>
+          <span style="flex:1;font-size:12px;">${s?escapeHtml(s.name):'?'}</span>
+          <button class="btn small" onclick="playSetlistItem(${i})">▶️</button>
+          <button class="btn small danger" onclick="removeSetlistItem(${i})">✕</button>
+        </div>`;
+      }).join('');
+    }
+    function playSetlistItem(i) { const sid = setlist[i]; if (sid) activateScene(sid); }
+    function removeSetlistItem(i) { setlist.splice(i,1); saveObj(K_SETLIST, setlist); renderSetlist(); }
+
+    // ===================== PEDALBOARD =====================
+    function initPedalConfig() {
+      const cfg = loadObj(K_PEDALS, DEFAULT_PEDALS);
+      const area = document.getElementById('pedalConfigArea');
+      area.innerHTML = cfg.map((p, i) => {
+        const devOpts = '<option value="">-- Dispositivo --</option>' + devices.map(d=>`<option value="${d.id}">${escapeHtml(d.name)}</option>`).join('');
+        const paramOpts = (id) => {
+          const dev = devices.find(d=>d.id===id); 
+          if (!dev) return '<option value="">-- Parámetro --</option>';
+          return '<option value="">-- Parámetro --</option>' + dev.params.map(pr=>`<option value="${pr.id}">${escapeHtml(pr.name)} (${pr.type.toUpperCase()})</option>`).join('');
+        };
+        return `<div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;font-size:11px;">
+          <label style="min-width:50px;">${i+1}</label>
+          <input type="text" id="plabel${i}" value="${escapeHtml(p.label)}" placeholder="Nombre" style="width:90px;">
+          <select id="pdev${i}" onchange="updateParamOpts(${i})" style="flex:1;">${devOpts}</select>
+          <select id="pparam${i}" style="flex:1;">${paramOpts(p.target)}</select>
+          <input type="number" id="pval${i}" value="${p.value}" min="0" max="127" style="width:50px;">
+          <select id="pmode${i}" style="width:70px;"><option value="toggle" ${p.mode==='toggle'?'selected':''}>Toggle</option><option value="momentary" ${p.mode==='momentary'?'selected':''}>Momentary</option></select>
+        </div>`;
+      }).join('');
+      // Restore values
+      cfg.forEach((p,i)=>{ const d=document.getElementById(`pdev${i}`), pr=document.getElementById(`pparam${i}`); if(d&&p.target)d.value=p.target; if(pr&&p.param)pr.value=p.param; });
+      renderPedalButtons(cfg);
+    }
+    function updateParamOpts(idx) {
+      const devId = document.getElementById(`pdev${idx}`).value;
+      const sel = document.getElementById(`pparam${idx}`);
+      const dev = devices.find(d=>d.id===devId);
+      sel.innerHTML = dev ? '<option value="">-- Parámetro --</option>' + dev.params.map(pr=>`<option value="${pr.id}">${escapeHtml(pr.name)} (${pr.type.toUpperCase()})</option>`).join('') : '<option value="">-- Parámetro --</option>';
+    }
+    function renderPedalButtons(cfg) {
+      const grid = document.getElementById('pedalGrid');
+      grid.innerHTML = cfg.map((p, i) => `<button class="pedal-btn" id="pedalBtn${i}" onclick="triggerPedal(${i})">
+        <span>${i+1}</span><span class="plabel">${escapeHtml(p.label)}</span>
+      </button>`).join('');
+    }
+    function triggerPedal(idx) {
+      const cfg = getPedalConfig();
+      const p = cfg[idx];
+      if (!p || !p.target || !p.param) return;
+      const dev = devices.find(d=>d.id===p.target);
+      if (!dev) return;
+      const param = dev.params.find(pr=>pr.id===p.param);
+      if (!param) return;
+      const btn = document.getElementById(`pedalBtn${idx}`);
+      let val = p.value;
+      if (p.mode === 'toggle') {
+        const isOn = btn.classList.contains('on');
+        val = isOn ? 0 : p.value;
+        btn.classList.toggle('on');
+      }
+      sendMidi(dev, param.type, param.num != null ? param.num : val, val);
+    }
+    function getPedalConfig() {
+      return Array.from({length:8}, (_,i) => ({
+        label: document.getElementById(`plabel${i}`)?.value || `Pedal ${i+1}`,
+        target: document.getElementById(`pdev${i}`)?.value || null,
+        param: document.getElementById(`pparam${i}`)?.value || null,
+        value: parseInt(document.getElementById(`pval${i}`)?.value) || 0,
+        mode: document.getElementById(`pmode${i}`)?.value || 'toggle'
+      }));
+    }
+    function savePedalConfig() { saveObj(K_PEDALS, getPedalConfig()); log('Pedalera guardada', 'info'); }
+    function clearPedalConfig() { if (!confirm('¿Limpiar pedalera?')) return; saveObj(K_PEDALS, DEFAULT_PEDALS); initPedalConfig(); log('Pedalera reiniciada', 'info'); }
+
+    // ===================== EXTERNAL PEDALBOARD =====================
+    function initExternalPedalConfig() {
+      const cfg = loadObj(K_EXT_PEDALS, DEFAULT_EXT_PEDALS);
+      const el = document.getElementById('extPedalConfig');
+      el.innerHTML = cfg.map((map, idx) => `<div class="ext-pedal-row" id="extPedal-${idx}">
+        <label>BTN ${idx+1}</label>
+        <select id="extType${idx}" onchange="updateExternalMap(${idx})"><option value="cc" ${map.type==='cc'?'selected':''}>CC</option><option value="pc" ${map.type==='pc'?'selected':''}>PC</option><option value="note" ${map.type==='note'?'selected':''}>Note</option></select>
+        <input type="number" id="extNum${idx}" class="ep-cc-input" value="${map.num}" min="0" max="127" onchange="updateExternalMap(${idx})">
+        <select id="extMode${idx}" onchange="updateExternalMap(${idx})"><option value="toggle" ${map.mode==='toggle'?'selected':''}>Toggle</option><option value="momentary" ${map.mode==='momentary'?'selected':''}>Momentary</option></select>
+        <span class="ep-info">→ <span id="extLabel${idx}">${escapeHtml(map.label)}</span></span>
+        <button class="btn small" id="extLearn${idx}" onclick="midiLearnExternal(${idx})">🎓 Learn</button>
+      </div>`).join('');
+      updateExtStatus();
+    }
+    function midiLearnExternal(idx) {
+      externalLearnTarget = idx;
+      document.querySelectorAll('.ext-pedal-row').forEach(r => r.classList.remove('active-map'));
+      document.getElementById(`extPedal-${idx}`).classList.add('active-map');
+      log(`MIDI Learn activado para pedal externo ${idx+1}. Toca un pedal/control.`, 'info');
+    }
+    function handleMidiLearn(cc, val) {
+      if (externalLearnTarget !== null) {
+        const idx = externalLearnTarget;
+        const cfg = loadObj(K_EXT_PEDALS, DEFAULT_EXT_PEDALS);
+        cfg[idx] = { type: 'cc', num: cc, mode: 'toggle', label: `CC ${cc}` };
+        saveObj(K_EXT_PEDALS, cfg);
+        initExternalPedalConfig();
+        log(`Pedal externo ${idx+1} asignado a CC ${cc}`, 'info');
+        externalLearnTarget = null;
+        document.querySelectorAll('.ext-pedal-row').forEach(r => r.classList.remove('active-map'));
+      }
+    }
+    function updateExternalMap(idx) {
+      const cfg = loadObj(K_EXT_PEDALS, DEFAULT_EXT_PEDALS);
+      const type = document.getElementById(`extType${idx}`).value;
+      const num = parseInt(document.getElementById(`extNum${idx}`).value) || 0;
+      const mode = document.getElementById(`extMode${idx}`).value;
+      cfg[idx] = { type, num, mode, label: `${type.toUpperCase()} ${num}` };
+      saveObj(K_EXT_PEDALS, cfg);
+      document.getElementById(`extLabel${idx}`).textContent = `${type.toUpperCase()} ${num}`;
+      updateExtStatus();
+    }
+    function handleExternalPedal(type, num, val) {
+      const cfg = loadObj(K_EXT_PEDALS, DEFAULT_EXT_PEDALS);
+      for (let i = 0; i < cfg.length; i++) {
+        const map = cfg[i];
+        if (map.type !== type || map.num !== num) continue;
+        if (map.type === 'cc' && map.mode === 'toggle') { triggerPedal(i); }
+        else { triggerPedal(i); }
+      }
+    }
+    function updateExtStatus() {
+      const el = document.getElementById('extStatus');
+      const cfg = loadObj(K_EXT_PEDALS, DEFAULT_EXT_PEDALS);
+      const active = cfg.filter(m => m.num !== 0).length;
+      if (active > 0) { el.textContent = `${active} pedales externos configurados`; el.classList.add('on'); }
+      else { el.textContent = 'Conecta una pedalera MIDI física y asigna sus pedales'; el.classList.remove('on'); }
+    }
+    function saveExternalPedalConfig() { log('Mapeo de pedalera externa guardado', 'info'); }
+    function clearExternalPedalConfig() { if (!confirm('¿Borrar mapeo de pedalera externa?')) return; saveObj(K_EXT_PEDALS, DEFAULT_EXT_PEDALS); initExternalPedalConfig(); log('Mapeo reiniciado', 'info'); }
+
+    // ===================== ROUTING =====================
+    function renderRoutes() {
+      const el = document.getElementById('routingList');
+      if (!routes.length) { el.innerHTML = '<span style="color:var(--text2);font-size:11px;">Sin reglas. Añade una.</span>'; return; }
+      el.innerHTML = routes.map((r, i) => {
+        const devOpts = devices.map(d=>`<option value="${d.id}" ${r.sourceDev===d.id?'selected':''}>${escapeHtml(d.name)}</option>`).join('');
+        const targetOpts = devices.map(d=>`<option value="${d.id}" ${r.targetDev===d.id?'selected':''}>${escapeHtml(d.name)}</option>`).join('');
+        return `<div class="route-row">
+          <span>Cuando</span>
+          <select onchange="routes[${i}].sourceDev=this.value;saveObj('${K_ROUTES}',routes);">${devOpts}</select>
+          <span>PC=</span><input type="number" value="${r.sourcePatch}" min="0" max="127" style="width:50px;" onchange="routes[${i}].sourcePatch=parseInt(this.value)||0;saveObj('${K_ROUTES}',routes);">
+          <span>→</span>
+          <select onchange="routes[${i}].targetDev=this.value;saveObj('${K_ROUTES}',routes);">${targetOpts}</select>
+          <span>PC=</span><input type="number" value="${r.targetPatch}" min="0" max="127" style="width:50px;" onchange="routes[${i}].targetPatch=parseInt(this.value)||0;saveObj('${K_ROUTES}',routes);">
+          <button class="btn small danger" onclick="deleteRoute(${i})">✕</button>
+        </div>`;
+      }).join('');
+    }
+    function addRoute() {
+      if (devices.length < 2) { alert('Necesitas al menos 2 dispositivos para crear rutas.'); return; }
+      routes.push({ sourceDev: devices[0].id, sourcePatch: 0, targetDev: devices[1].id, targetPatch: 0 });
+      saveObj(K_ROUTES, routes);
+      renderRoutes();
+    }
+    function deleteRoute(i) { routes.splice(i, 1); saveObj(K_ROUTES, routes); renderRoutes(); }
+    function processRouting(channel, type, num) {
+      if (type !== 'pc') return;
+      routes.forEach(r => {
+        const src = devices.find(d=>d.id===r.sourceDev);
+        if (src && src.channel === channel && r.sourcePatch === num) {
+          const tgt = devices.find(d=>d.id===r.targetDev);
+          if (tgt) { sendDevicePatch(tgt.id, r.targetPatch); log(`Routing: ${src.name} PC${num} → ${tgt.name} PC${r.targetPatch}`, 'info'); }
+        }
+      });
+    }
+
+    // ===================== MANAGER =====================
+    let tempParams = [];
+    function addDevParam(p={}) {
+      tempParams.push({id:p.id||'param-'+Date.now(), name:p.name||'', type:p.type||'cc', num:p.num!=null?p.num:0});
+      renderDevParams();
+    }
+    function addDevParamRow(p, idx) {
+      // Used when editing existing device; append to DOM
+      const el = document.getElementById('devParams');
+      const row = document.createElement('div'); row.className='param-row';
+      row.innerHTML = `<input class="pname" placeholder="Nombre" value="${escapeHtml(p.name)}"><select class="ptype"><option value="cc" ${p.type==='cc'?'selected':''}>CC</option><option value="pc" ${p.type==='pc'?'selected':''}>PC</option><option value="note" ${p.type==='note'?'selected':''}>Note</option></select><input class="pnum" type="number" placeholder="Nº" value="${p.num!=null?p.num:''}"><button class="btn small danger" onclick="this.parentElement.remove()">✕</button>`;
+      el.appendChild(row);
+    }
+    function renderDevParams() {
+      const el = document.getElementById('devParams');
+      el.innerHTML = tempParams.map((p,i) => `<div class="param-row">
+        <input class="pname" placeholder="Nombre" value="${escapeHtml(p.name)}">
+        <select class="ptype"><option value="cc" ${p.type==='cc'?'selected':''}>CC</option><option value="pc" ${p.type==='pc'?'selected':''}>PC</option><option value="note" ${p.type==='note'?'selected':''}>Note</option></select>
+        <input class="pnum" type="number" placeholder="Nº" value="${p.num!=null?p.num:''}">
+        <button class="btn small danger" onclick="removeDevParam(${i})">✕</button>
+      </div>`).join('');
+    }
+    function removeDevParam(i) { tempParams.splice(i,1); renderDevParams(); }
+
+    function loadTemplate(tpl) {
+      if (tpl === 'gr55') {
+        document.getElementById('devName').value = 'Roland GR-55';
+        document.getElementById('devCh').value = 1;
+        document.getElementById('devType').value = 'guitar_proc';
+        tempParams = makeGR55().params;
+        renderDevParams();
+        document.getElementById('devPatches').value = '';
+      } else if (tpl === 'gp10') {
+        document.getElementById('devName').value = 'Boss GP-10';
+        document.getElementById('devCh').value = 2;
+        document.getElementById('devType').value = 'guitar_proc';
+        tempParams = makeGP10().params;
+        renderDevParams();
+        document.getElementById('devPatches').value = '';
+      } else if (tpl === 'beatbuddy') {
+        document.getElementById('devName').value = 'Singular Sound BeatBuddy';
+        document.getElementById('devCh').value = 10;
+        document.getElementById('devType').value = 'drum';
+        tempParams = makeBeatBuddy().params;
+        renderDevParams();
+        document.getElementById('devPatches').value = '';
+      } else if (tpl === 'ditto') {
+        document.getElementById('devName').value = 'TC Electronic Ditto X4';
+        document.getElementById('devCh').value = 4;
+        document.getElementById('devType').value = 'other';
+        tempParams = makeDittoX4().params;
+        renderDevParams();
+      }
+    }
+
+    function saveDevice() {
+      const name = document.getElementById('devName').value.trim();
+      const channel = parseInt(document.getElementById('devCh').value) || 1;
+      const type = document.getElementById('devType').value;
+      if (!name) { alert('Introduce un nombre'); return; }
+      // Read params from DOM
+      const params = [];
+      document.querySelectorAll('#devParams .param-row').forEach(row => {
+        const pname = row.querySelector('.pname').value.trim();
+        const ptype = row.querySelector('.ptype').value;
+        const pnum = row.querySelector('.pnum').value;
+        if (pname) params.push({ id: 'p-' + Math.random().toString(36).slice(2,7), name: pname, type: ptype, num: pnum===''?null:parseInt(pnum) });
+      });
+      // Read patches
+      const patches = [];
+      document.getElementById('devPatches').value.split('\n').forEach(line => {
+        const m = line.trim().match(/^(\d+)\s+(.+)$/);
+        if (m) patches.push({ number: parseInt(m[1]), name: m[2].trim() });
+      });
+      if (!patches.length) { for (let i=0;i<100;i++) patches.push({number:i,name:'Patch '+i}); }
+      const editingId = document.getElementById('manager').dataset.editing;
+      if (editingId) {
+        const idx = devices.findIndex(d=>d.id===editingId);
+        if (idx >= 0) devices[idx] = { ...devices[idx], name, channel, type, params, patches };
+        delete document.getElementById('manager').dataset.editing;
+      } else {
+        devices.push({ id: 'dev-' + Date.now(), name, channel, type, params, patches });
+      }
+      saveObj(K_DEVICES, devices);
+      renderDevices();
+      renderSavedDevices();
+      initPedalConfig();
+      log('Dispositivo guardado: ' + name, 'info');
+    }
+
+    function renderSavedDevices() {
+      const el = document.getElementById('savedDevicesList');
+      el.innerHTML = devices.map(d => `<div style="display:flex;align-items:center;gap:8px;padding:6px;background:var(--bg3);border-radius:6px;margin-bottom:4px;font-size:12px;">
+        <span style="flex:1;">${escapeHtml(d.name)} <span style="color:var(--text2);">CH${d.channel}</span></span>
+        <button class="btn small" onclick="editDevice('${d.id}')">✏️</button>
+        <button class="btn small danger" onclick="deleteDevice('${d.id}')">🗑️</button>
+      </div>`).join('');
+    }
+
+    // ===================== TABS =====================
+    function initTabs() {
+      document.querySelectorAll('.tab').forEach(tab => {
+        tab.onclick = () => switchTab(tab.dataset.tab);
+      });
+    }
+    function switchTab(id) {
+      document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === id));
+      document.querySelectorAll('.tab-content').forEach(c => c.classList.toggle('hide', c.id !== 'tab-' + id));
+    }
+
+    // ===================== BACKUP =====================
+    function exportData() {
+      const data = { version: '5.0', exportedAt: new Date().toISOString(), devices, scenes, pedals: loadObj(K_PEDALS, DEFAULT_PEDALS), extPedals: loadObj(K_EXT_PEDALS, DEFAULT_EXT_PEDALS), routes, setlist };
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = `midi-stage-commander-${new Date().toISOString().slice(0,10)}.json`; a.click(); URL.revokeObjectURL(url);
+      log('Backup exportado', 'info');
+    }
+    function importData(input) {
+      const file = input.files[0]; if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const data = JSON.parse(e.target.result);
+          if (data.devices) { devices = data.devices; saveObj(K_DEVICES, devices); }
+          if (data.scenes) { scenes = data.scenes; saveObj(K_SCENES, scenes); }
+          if (data.pedals) saveObj(K_PEDALS, data.pedals);
+          if (data.extPedals) saveObj(K_EXT_PEDALS, data.extPedals);
+          if (data.routes) { routes = data.routes; saveObj(K_ROUTES, routes); }
+          if (data.setlist) { setlist = data.setlist; saveObj(K_SETLIST, setlist); }
+          renderDevices(); renderScenes(); renderSetlist(); initPedalConfig(); initExternalPedalConfig(); renderRoutes(); renderSavedDevices();
+          log('Backup importado correctamente', 'info'); alert('Datos importados correctamente');
+        } catch (err) { alert('Error al importar: ' + err.message); }
+      };
+      reader.readAsText(file); input.value = '';
+    }
+
+    // ===================== UTILS =====================
+    function saveObj(k, v) { localStorage.setItem(k, JSON.stringify(v)); }
+    function loadObj(k, def) { try { const s = localStorage.getItem(k); return s ? JSON.parse(s) : def; } catch(e) { return def; } }
+    function log(msg, type='info') {
+      const el = document.getElementById('midiLog');
+      const line = document.createElement('div');
+      line.className = type==='in'?'log-in':type==='out'?'log-out':type==='err'?'log-err':'log-info';
+      line.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+      el.appendChild(line); el.scrollTop = el.scrollHeight;
+    }
+    function escapeHtml(t) { const d=document.createElement('div'); d.textContent=t; return d.innerHTML; }
+
+    // ===================== BOOT =====================
+    window.addEventListener('DOMContentLoaded', init);
+  </script>
+</body>
+</html>
